@@ -120,6 +120,8 @@ struct astar_path *astar(struct astar_ctx *ctx, int start, int end)
 
 		// Find next candidate
 		struct splay_link *ln = ctx->heap_root;
+		if (ln == NULL)
+			return NULL;
 		while (ln->child[SPLAY_LEFT] != NULL)
 			ln = ln->child[SPLAY_LEFT];
 		candidate = SPLAY_CONTAINER(ln, struct astar_path, heap_link);
