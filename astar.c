@@ -139,14 +139,56 @@ struct astar_path *astar(struct astar_ctx *ctx, int start, int end)
 
 // Grid A* test
 
-#define WIDTH 80
-#define HEIGHT 24
+#include <stdint.h>
+#include <inttypes.h>
+#include <sys/random.h>
+
+uint64_t cbrng(uint64_t key, uint64_t ctr)
+{
+	// https://prng.di.unimi.it/splitmix64.c
+	uint64_t z = (key + ctr * 0x9e3779b97f4a7c15);
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9;
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb;
+	return z ^ (z >> 31);
+}
+
+double cbrngf(uint64_t key, uint64_t ctr)
+{
+	// https://prng.di.unimi.it/
+	// "Generating uniform doubles in the unit interval"
+	return (cbrng(key, ctr) >> 11) * 0x1.0p-53;
+}
+
+
+
+#define WIDTH 100
+#define HEIGHT 50
 int grid_heuristic(int from, int to)
 {
 	int dx = (to % WIDTH) - (from % WIDTH);
 	int dy = (to / WIDTH) - (from / WIDTH);
 
 	return dx * dx + dy * dy;
+}
+
+uint64_t seed = 0xdeadbeef;
+
+#define WALL_FRAC 0.3
+int wall_except = 0;
+bool wall(int n)
+{
+	if (n == wall_except)
+		return false;
+
+	int x = (n % WIDTH);
+	int y = (n / WIDTH);
+
+	if (x == 0 || x == WIDTH - 1)
+		return true;
+	if (y == 0 || y == HEIGHT - 1)
+		return true;
+
+	return (cbrngf(seed, n) < WALL_FRAC);
 }
 
 bool grid_foreach_neighbor(int pos, bool (*fn)(void *arg, int neighbor), void *arg)
@@ -162,6 +204,8 @@ bool grid_foreach_neighbor(int pos, bool (*fn)(void *arg, int neighbor), void *a
 			if (!(0 <= y1 && y1 < HEIGHT))
 				continue;
 			int neighbor = x1 + y1 * WIDTH;
+			if (wall(neighbor))
+				continue;
 			if (!fn(arg, neighbor))
 				return false;
 		}
@@ -171,6 +215,11 @@ bool grid_foreach_neighbor(int pos, bool (*fn)(void *arg, int neighbor), void *a
 
 int main(int argc, char **argv)
 {
+	(void)getrandom(&seed, sizeof(seed), 0);
+	int start = cbrng(seed + 1, 0) % (WIDTH * HEIGHT);
+	int end = cbrng(seed + 1, 1) % (WIDTH * HEIGHT);
+	wall_except = end;
+
 	static struct astar_path pool[WIDTH * HEIGHT + 1];
 	static struct astar_ctx grid_ctx = {
 		.pool = pool,
@@ -179,25 +228,38 @@ int main(int argc, char **argv)
 		.foreach_neighbor = grid_foreach_neighbor
 	};
 
-	int start = 0 + 0 * WIDTH;
-	int end = (WIDTH - 1) + (HEIGHT - 1) * WIDTH;
 	struct astar_path *path = astar(&grid_ctx, start, end);
 
-	if (path == NULL) {
-		for (int i = 0; i < grid_ctx.pool_pop; i++) {
-			int pos = grid_ctx.pool[i].pos;
-			printf("%d, %d\n", pos % WIDTH, pos / WIDTH);
+	// Display
+	printf("\033[2J");
+	for (int y = 0; y < HEIGHT; y++) {
+		for (int x = 0; x < WIDTH; x++) {
+			int n = x + y * WIDTH;
+			if (!wall(n))
+				continue;
+			printf("\033[%d;%dH#", y + 1, x + 1);
 		}
-		printf("!!!\n");
 	}
 
+	printf("\033[2;37m");
+	for (int i = 0; i < grid_ctx.pool_pop; i++) {
+		int pos = grid_ctx.pool[i].pos;
+		printf("\033[%d;%dH.", pos / WIDTH + 1, pos % WIDTH + 1);
+	}
+	printf("\033[m");
+
+	printf("\033[1;37m");
 	while (path != NULL) {
 		int pos = path->pos;
-		printf("%d, %d\n", pos % WIDTH, pos / WIDTH);
+		printf("\033[%d;%dH.", pos / WIDTH + 1, pos % WIDTH + 1);
 		path = path->next;
 	}
+	printf("\033[%d;%dH*", (start / WIDTH) + 1, (start % WIDTH) + 1);
+	printf("\033[%d;%dH*", (end / WIDTH) + 1, (end % WIDTH) + 1);
+	printf("\033[m");
 
-	printf("Visited %zu nodes\n", grid_ctx.pool_pop);
+	printf("\033[%d;%dH", HEIGHT + 1, 0);
+	printf("Discovered %zu nodes\n", grid_ctx.pool_pop);
 
 	return 0;
 }
