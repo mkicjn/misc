@@ -9,8 +9,8 @@
 struct astar_path {
 	// Set during search
 	int pos;
-	int cost;
-	int est_tot;
+	double cost;
+	double est_tot;
 	struct astar_path *prev;
 	// Set during path reconstruction
 	struct astar_path *next;
@@ -18,15 +18,6 @@ struct astar_path {
 	struct splay_link seen_link;
 	struct splay_link heap_link;
 };
-
-enum splay_dir min_nav(const struct splay_link *a, const struct splay_link *b)
-{
-	(void)a;
-	if (b->child[SPLAY_LEFT] != NULL)
-		return SPLAY_LEFT;
-	return SPLAY_HERE;
-}
-
 
 enum splay_dir astar_seen_nav(const struct splay_link *a, const struct splay_link *b)
 {
@@ -63,8 +54,8 @@ struct astar_ctx {
 	// Provided by user code
 	struct astar_path *pool;
 	size_t pool_cap;
-	int (*cost)(int from, int to);
-	int (*heuristic)(int from, int to);
+	double (*cost)(int from, int to);
+	double (*heuristic)(int from, int to);
 	bool (*foreach_neighbor)(
 			int pos,
 			bool (*fn)(void *arg, int neighbor),
@@ -77,49 +68,7 @@ struct astar_ctx {
 	struct splay_link *seen_root;
 };
 
-bool astar_add_to_heap(struct astar_ctx *ctx, int neighbor)
-{
-	if (ctx->pool_pop >= ctx->pool_cap)
-		return false;
-
-	struct astar_path *n = &ctx->pool[ctx->pool_pop++];
-	n->pos = neighbor;
-	n->prev = ctx->visiting;
-	n->cost = n->prev->cost + ctx->cost(n->prev->pos, n->pos);
-	n->est_tot = n->cost + ctx->heuristic(neighbor, ctx->destination);
-
-	struct splay_link *l = splay_insert(&ctx->seen_root, astar_seen_nav, &n->seen_link);
-	if (l == NULL) {
-		// New node discovered; insert also into heap
-		(void)splay_insert(&ctx->heap_root, astar_heap_nav, &n->heap_link);
-		return true;
-	} else {
-		// We've already discovered this node, so no need to allocate space for it
-		ctx->pool_pop--;
-
-		struct astar_path *m = SPLAY_CONTAINER(l, struct astar_path, seen_link);
-		if (m->est_tot <= n->est_tot) {
-			// Rediscovery did not yield a lower-cost path; nothing to do
-			return true;
-		}
-
-		// Update cost
-		(void)splay_delete(&ctx->heap_root, astar_heap_nav, &m->heap_link);
-		m->prev = n->prev;
-		m->cost = n->cost;
-		m->est_tot = n->est_tot;
-		(void)splay_insert(&ctx->heap_root, astar_heap_nav, &m->heap_link);
-		return true;
-	}
-}
-
-bool astar_visit(struct astar_ctx *ctx, struct astar_path *node)
-{
-	// Add neighbors to heap
-	ctx->visiting = node;
-	return ctx->foreach_neighbor(node->pos, (bool (*)(void *,int))astar_add_to_heap, ctx);
-}
-
+bool astar_visit(struct astar_ctx *ctx, struct astar_path *node);
 struct astar_path *astar(struct astar_ctx *ctx, int start, int end)
 {
 	// Initialize context (clear pool and splay trees)
@@ -142,8 +91,8 @@ struct astar_path *astar(struct astar_ctx *ctx, int start, int end)
 		if (!astar_visit(ctx, candidate))
 			return NULL;
 
-		// Find next candidate
-		struct splay_link *ln = splay_delete(&ctx->heap_root, min_nav, NULL);
+		// Remove next candidate from the heap
+		struct splay_link *ln = splay_delete(&ctx->heap_root, splay_nav_to_min, NULL);
 		if (ln == NULL)
 			return NULL;
 		candidate = SPLAY_CONTAINER(ln, struct astar_path, heap_link);
@@ -158,9 +107,57 @@ struct astar_path *astar(struct astar_ctx *ctx, int start, int end)
 	return candidate;
 }
 
+bool astar_add_to_heap(struct astar_ctx *ctx, int neighbor);
+bool astar_visit(struct astar_ctx *ctx, struct astar_path *node)
+{
+	// Add each of the neighbors to the heap
+	ctx->visiting = node;
+	return ctx->foreach_neighbor(node->pos, (bool (*)(void *,int))astar_add_to_heap, ctx);
+}
+
+bool astar_add_to_heap(struct astar_ctx *ctx, int neighbor)
+{
+	if (ctx->pool_pop >= ctx->pool_cap)
+		return false;
+
+	struct astar_path *n = &ctx->pool[ctx->pool_pop++];
+	n->pos = neighbor;
+	n->prev = ctx->visiting;
+	n->cost = n->prev->cost + ctx->cost(n->prev->pos, n->pos);
+	n->est_tot = n->cost + ctx->heuristic(neighbor, ctx->destination);
+
+	// Have we seen this node before?
+	struct splay_link *l = splay_insert(&ctx->seen_root, astar_seen_nav, &n->seen_link);
+	if (l == NULL) {
+		// No; insert into heap
+		(void)splay_insert(&ctx->heap_root, astar_heap_nav, &n->heap_link);
+		return true;
+	} else {
+		// Yes; no need to keep the path node we allocated
+		ctx->pool_pop--;
+
+		// But did we discover a new best path to this node?
+		struct astar_path *m = SPLAY_CONTAINER(l, struct astar_path, seen_link);
+		if (m->est_tot <= n->est_tot) {
+			// No; nothing to do
+			return true;
+		}
+
+		// Update cost
+		bool was_in_heap = (NULL != splay_delete(&ctx->heap_root, astar_heap_nav, &m->heap_link));
+		m->prev = n->prev;
+		m->cost = n->cost;
+		m->est_tot = n->est_tot;
+		if (was_in_heap)
+			splay_insert(&ctx->heap_root, astar_heap_nav, &m->heap_link);
+		return true;
+	}
+}
+
 
 // Grid A* test
 
+#include <math.h>
 #include <stdint.h>
 #include <inttypes.h>
 #include <sys/random.h>
@@ -182,28 +179,18 @@ double cbrngf(uint64_t key, uint64_t ctr)
 }
 
 
-
 #define WIDTH 100
 #define HEIGHT 50
-int grid_heuristic(int from, int to)
+double grid_dist_euclidean(int from, int to)
 {
 	int dx = (to % WIDTH) - (from % WIDTH);
 	int dy = (to / WIDTH) - (from / WIDTH);
 
-	return dx * dx + dy * dy;
+	return sqrt((dx * dx) + (dy * dy));
 }
-
-int grid_cost(int from, int to)
-{
-	(void)from;
-	(void)to;
-	return 1;
-}
-
-
-uint64_t seed = 0xdeadbeef;
 
 #define WALL_FRAC 0.3
+uint64_t seed = 0xdeadbeef;
 int wall_except = 0;
 bool wall(int n)
 {
@@ -247,8 +234,8 @@ static struct astar_path pool[WIDTH * HEIGHT + 1];
 static struct astar_ctx grid_ctx = {
 	.pool = pool,
 	.pool_cap = sizeof(pool) / sizeof(pool[0]),
-	.cost = grid_cost,
-	.heuristic = grid_heuristic,
+	.cost = grid_dist_euclidean,
+	.heuristic = grid_dist_euclidean,
 	.foreach_neighbor = grid_foreach_neighbor
 };
 
