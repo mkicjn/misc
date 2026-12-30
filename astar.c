@@ -155,12 +155,10 @@ bool astar_add_to_heap(struct astar_ctx *ctx, int neighbor)
 }
 
 
-// Grid A* test
+// RNG
 
 #include <math.h>
 #include <stdint.h>
-#include <inttypes.h>
-#include <sys/random.h>
 
 uint64_t cbrng(uint64_t key, uint64_t ctr)
 {
@@ -178,6 +176,23 @@ double cbrngf(uint64_t key, uint64_t ctr)
 	return (cbrng(key, ctr) >> 11) * 0x1.0p-53;
 }
 
+
+// Timing
+
+#include <time.h>
+
+double now()
+{
+	struct timespec t;
+	if (0 > clock_gettime(CLOCK_MONOTONIC, &t))
+		return NAN;
+	return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+
+
+// Grid A* test
+#include <inttypes.h>
+#include <sys/random.h>
 
 #define WIDTH 100
 #define HEIGHT 50
@@ -250,7 +265,9 @@ int main(int argc, char **argv)
 	int end = cbrng(seed + 1, 1) % (WIDTH * HEIGHT);
 	wall_except = end;
 
+	double dt = now();
 	struct astar_path *path = astar(&grid_ctx, start, end);
+	dt = now() - dt;
 
 	// Display
 	printf("\033[2J");
@@ -282,7 +299,7 @@ int main(int argc, char **argv)
 	printf("\033[m");
 
 	printf("\033[%d;%dH", HEIGHT + 1, 0);
-	printf("Discovered %zu nodes\n", grid_ctx.pool_pop);
+	printf("Discovered %zu nodes in %f s\n", grid_ctx.pool_pop, dt);
 	printf("Seed: %"PRIx64"\n", seed);
 
 	return 0;
