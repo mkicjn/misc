@@ -194,17 +194,34 @@ double now()
 #include <inttypes.h>
 #include <sys/random.h>
 
-#define WIDTH 100
+#define WIDTH 200
 #define HEIGHT 50
 double grid_dist_euclidean(int from, int to)
 {
 	int dx = (to % WIDTH) - (from % WIDTH);
 	int dy = (to / WIDTH) - (from / WIDTH);
 
-	return sqrt((dx * dx) + (dy * dy));
+	return sqrt(dx * dx + dy * dy);
 }
 
-#define WALL_FRAC 0.3
+double grid_dist_taxicab(int from, int to)
+{
+	int dx = abs((to % WIDTH) - (from % WIDTH));
+	int dy = abs((to / WIDTH) - (from / WIDTH));
+
+	return dx + dy;
+}
+
+double grid_dist_chebyshev(int from, int to)
+{
+	int dx = abs((to % WIDTH) - (from % WIDTH));
+	int dy = abs((to / WIDTH) - (from / WIDTH));
+
+	return dx > dy ? dx : dy;
+}
+
+
+#define WALL_FRAC 0.5
 uint64_t seed = 0xdeadbeef;
 int wall_except = 0;
 bool wall(int n)
@@ -249,17 +266,16 @@ static struct astar_path pool[WIDTH * HEIGHT + 1];
 static struct astar_ctx grid_ctx = {
 	.pool = pool,
 	.pool_cap = sizeof(pool) / sizeof(pool[0]),
-	.cost = grid_dist_euclidean,
-	.heuristic = grid_dist_euclidean,
+	.cost = grid_dist_chebyshev,
+	.heuristic = grid_dist_chebyshev,
 	.foreach_neighbor = grid_foreach_neighbor
 };
 
 int main(int argc, char **argv)
 {
+	(void)getrandom(&seed, sizeof(seed), 0);
 	if (argc > 1)
 		sscanf(argv[1], "%"SCNx64, &seed);
-	else
-		(void)getrandom(&seed, sizeof(seed), 0);
 
 	int start = cbrng(seed + 1, 0) % (WIDTH * HEIGHT);
 	int end = cbrng(seed + 1, 1) % (WIDTH * HEIGHT);
