@@ -242,7 +242,7 @@ static struct astar_ctx grid_ctx = {
 int main(int argc, char **argv)
 {
 	if (argc > 1)
-		sscanf(argv[1], "%" SCNx64, &seed);
+		sscanf(argv[1], "%"SCNx64, &seed);
 	else
 		(void)getrandom(&seed, sizeof(seed), 0);
 
@@ -270,12 +270,13 @@ int main(int argc, char **argv)
 	}
 	printf("\033[m");
 
-	printf("\033[1;37m");
+	printf("\033[31m");
 	while (path != NULL) {
 		int pos = path->pos;
 		printf("\033[%d;%dH.", pos / WIDTH + 1, pos % WIDTH + 1);
 		path = path->next;
 	}
+	printf("\033[1m");
 	printf("\033[%d;%dH*", (start / WIDTH) + 1, (start % WIDTH) + 1);
 	printf("\033[%d;%dH*", (end / WIDTH) + 1, (end % WIDTH) + 1);
 	printf("\033[m");
