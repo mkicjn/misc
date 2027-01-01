@@ -267,7 +267,7 @@ static struct astar_ctx grid_ctx = {
 	.pool = pool,
 	.pool_cap = sizeof(pool) / sizeof(pool[0]),
 	.cost = grid_dist_chebyshev,
-	.heuristic = grid_dist_chebyshev,
+	.heuristic = grid_dist_taxicab,
 	.foreach_neighbor = grid_foreach_neighbor
 };
 
@@ -306,7 +306,7 @@ int main(int argc, char **argv)
 	printf("\033[31m");
 	while (path != NULL) {
 		int pos = path->pos;
-		printf("\033[%d;%dH.", pos / WIDTH + 1, pos % WIDTH + 1);
+		printf("\033[%d;%dH*", pos / WIDTH + 1, pos % WIDTH + 1);
 		path = path->next;
 	}
 	printf("\033[1m");
