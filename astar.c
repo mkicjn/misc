@@ -232,12 +232,21 @@ bool wall(int n)
 	int x = (n % WIDTH);
 	int y = (n / WIDTH);
 
+	// Border
 	if (x == 0 || x == WIDTH - 1)
 		return true;
 	if (y == 0 || y == HEIGHT - 1)
 		return true;
 
-	return (cbrngf(seed, n) < WALL_FRAC);
+	// Center wall
+	if (x == WIDTH / 2 && (5 < y && y < HEIGHT-1 - 5))
+		return true;
+
+	// Random texture
+	if (cbrngf(seed, n) < WALL_FRAC)
+		return true;
+
+	return false;
 }
 
 bool grid_foreach_neighbor(int pos, bool (*fn)(void *arg, int neighbor), void *arg)
@@ -271,14 +280,20 @@ static struct astar_ctx grid_ctx = {
 	.foreach_neighbor = grid_foreach_neighbor
 };
 
+int rand_pos(uint64_t key, int x0, int y0, int x1, int y1)
+{
+	return x0 + cbrng(key, 0) % (x1 - x0)
+		+ (y0 + cbrng(key, 1) % (y1 - y0)) * WIDTH;
+}
+
 int main(int argc, char **argv)
 {
 	(void)getrandom(&seed, sizeof(seed), 0);
 	if (argc > 1)
 		sscanf(argv[1], "%"SCNx64, &seed);
 
-	int start = cbrng(seed + 1, 0) % (WIDTH * HEIGHT);
-	int end = cbrng(seed + 1, 1) % (WIDTH * HEIGHT);
+	int start = rand_pos(seed+1, 1, 1, WIDTH/2 - 1, HEIGHT - 1);
+	int end = rand_pos(seed+2, WIDTH/2 - 1, 1, WIDTH - 1, HEIGHT - 1);
 	wall_except = end;
 
 	double dt = now();
